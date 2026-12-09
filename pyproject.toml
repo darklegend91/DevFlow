@@ -1,0 +1,50 @@
+[project]
+name = "devflow"
+version = "0.1.0"
+description = "CrewAI pull request review workspace on MCP"
+readme = "README.md"
+authors = [
+    { name = "darklegend91", email = "adityapathania2194@gmail.com" }
+]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "crewai>=1.15.50,<2",
+    "httpx>=0.28.1",
+    "mcp>=1.30.0,<2",
+    "pydantic>=2.12.5",
+    "python-dotenv>=1.2.4",
+    "streamlit>=1.45,<2",
+    "anyio>=4.16.0",
+    "starlette>=1.10.0",
+    "uvicorn>=0.56.0",
+    "cryptography>=45",
+]
+
+[project.scripts]
+devflow = "devflow.mcp_http:main"
+devflow-oauth = "devflow.oauth:main"
+devflow-approve = "devflow.approve:main"
+devflow-mcp = "devflow.cli:main"
+
+[dependency-groups]
+dev = ["ruff", "pytest", "pytest-asyncio"]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore::DeprecationWarning:crewai\\..*"]

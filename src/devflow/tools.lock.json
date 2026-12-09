@@ -1,0 +1,15 @@
+{
+  "github": {
+    "comment_on_pr": "5a174b1ea36c7c6dda144175484cbf4c159f3bbb19d6dc821e2995a347caf6cc",
+    "get_commit_history": "6f529a6e67b98b889fd2b3e6237cc3ccc22c182679db84c9dba597e17a7ef94d",
+    "get_diff": "3ac3ee0db848d768465ddeed69dff67a56bf0d4d92bdb5575afd4a2576d9446c",
+    "list_branches": "6cc9ec52942043981d91ac04023aa81b227ed6b24383afe75f726d660cfd6b1b"
+  },
+  "runner": {
+    "run_tests": "aa17a2958c7872143761ae6251b287ca5bd265ba6a5be10e9b695756b756f984"
+  },
+  "tickets": {
+    "add_comment": "3c32b269c170714f42f1314f6d6395b71f86eed93e7694b59d8ed588ccc0602d",
+    "get_ticket": "1b1d4f785b65e68ee4133249eddc827fabfcfe4b8d6b5d04230641dd58922c2f"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "devflow-github-token",
+      "description": "Bearer token from .devflow/http-tokens/github",
+      "password": true
+    },
+    {
+      "type": "promptString",
+      "id": "devflow-tickets-token",
+      "description": "Bearer token from .devflow/http-tokens/tickets",
+      "password": true
+    },
+    {
+      "type": "promptString",
+      "id": "devflow-runner-token",
+      "description": "Bearer token from .devflow/http-tokens/runner",
+      "password": true
+    }
+  ],
+  "servers": {
+    "devflow-github": {
+      "type": "http",
+      "url": "http://127.0.0.1:8611/mcp",
+      "headers": {"Authorization": "Bearer ${input:devflow-github-token}"}
+    },
+    "devflow-tickets": {
+      "type": "http",
+      "url": "http://127.0.0.1:8612/mcp",
+      "headers": {"Authorization": "Bearer ${input:devflow-tickets-token}"}
+    },
+    "devflow-runner": {
+      "type": "http",
+      "url": "http://127.0.0.1:8613/mcp",
+      "headers": {"Authorization": "Bearer ${input:devflow-runner-token}"}
+    }
+  }
+}
