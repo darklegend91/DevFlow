@@ -227,6 +227,8 @@ The container runs unprivileged with a read-only root, a private writable worksp
 
 The **Evidence** tab shows test counts and a failure log for each reported failing test, including its traceback and captured output. Reports are bounded and indicate omitted entries. The model receives the test summary only. A real sandbox run shows **No internet is provided by the sandbox**. The test lab's `codex/network-isolation-fixture` branch includes a public HTTPS connectivity check and the existing threshold defect. The network test is expected to fail inside Docker with a clear no-internet message. Rebuild the runner image and update `DEVFLOW_SANDBOX_IMAGE_ID` to use the new failure-report format.
 
+To run tests separately, open **Tests on this device** and select the configured checkout's committed HEAD or a PR commit. Choose all tests, unit tests excluding the network fixture, or the network fixture only. Use **Download test logs** for the result and bounded test output. Rebuild the sandbox image and set its new ID before using suite selection. The Docker sandbox still has no network access.
+
 ## Verify the implementation
 
 ```bash

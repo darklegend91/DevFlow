@@ -185,7 +185,6 @@ def test_streamlit_device_tests_runs_without_starting_review(tmp_path, monkeypat
     monkeypatch.setattr(runner_ui, "read_coverage", fake_coverage)
 
     app = AppTest.from_file(Path.cwd() / "streamlit_app.py", default_timeout=30).run()
-    app.radio[0].set_value("GitHub pull request").run()
     app.text_input(key="device_test_pr_url").set_value("https://github.com/example/project/pull/7")
     app.selectbox(key="device_test_suite").set_value("network")
     app.button(key="run_device_tests").click().run()

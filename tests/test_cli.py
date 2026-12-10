@@ -64,3 +64,34 @@ def test_cli_json_mode_outputs_valid_inventory(tmp_path, monkeypatch, capsys):
     assert payload["total_prompts"] == 1
     assert payload["total_resources"] == 3
     assert payload["external_advisory_tool"]["name"] == "osv_query_package"
+
+
+def test_streamlit_mcp_console_renders_inventory_without_demo_mode(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    token_dir = tmp_path / "tokens"
+    token_dir.mkdir(mode=0o700)
+    secret = "frontend-secret-token-value-do-not-leak"
+    for service in ("github", "tickets", "runner"):
+        file = token_dir / service
+        file.write_text(secret + "\n")
+        file.chmod(0o600)
+
+    monkeypatch.setenv("DEVFLOW_STATE_DB", str(tmp_path / "state.db"))
+    monkeypatch.setenv("DEVFLOW_MCP_TOKEN_DIR", str(token_dir))
+    monkeypatch.setenv("DEVFLOW_GITHUB_REPOS", "")
+
+    app = AppTest.from_file(Path.cwd() / "streamlit_app.py", default_timeout=30).run()
+    assert not app.exception
+    assert not app.radio
+    assert any(
+        metric.label == "Local tools" and metric.value == "7 (+1 OSV)" for metric in app.metric
+    )
+    assert any(
+        metric.label == "tools.lock.json" and metric.value == "Verified" for metric in app.metric
+    )
+    assert any("uv run --locked devflow-mcp" in code.value for code in app.code)
+    assert secret not in str(app.dataframe)
+    assert secret not in str(app.json)

@@ -75,9 +75,18 @@ async def test_mcp_rejects_unapproved_and_replayed_writes(tmp_path, monkeypatch)
 def test_streamlit_demo_and_approval(tmp_path, monkeypatch):
     from streamlit.testing.v1 import AppTest
 
+    from devflow.contracts import DEMO_URL
+
+    token_file = tmp_path / "write_token"
+    token_file.write_text("test-token\n")
+    token_file.chmod(0o600)
     monkeypatch.setenv("DEVFLOW_STATE_DB", str(tmp_path / "state.db"))
+    monkeypatch.setenv("DEVFLOW_GITHUB_REPOS", "")
+    monkeypatch.setenv("DEVFLOW_GITHUB_WRITE_TOKEN_FILE", str(token_file))
     app = AppTest.from_file(Path.cwd() / "streamlit_app.py", default_timeout=30).run()
     assert not app.exception
+    assert not app.radio
+    app.text_input(key="review_pr_url").set_value(DEMO_URL)
     app.button(key="start_review").click().run()
     assert not app.exception
     assert any("exactly 100" in element.value for element in app.text)
@@ -231,8 +240,10 @@ def test_ai_revision_returns_to_human_review(tmp_path, monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     from devflow import review_ui
+    from devflow.contracts import DEMO_URL
 
     monkeypatch.setenv("DEVFLOW_STATE_DB", str(tmp_path / "state.db"))
+    monkeypatch.setenv("DEVFLOW_GITHUB_REPOS", "")
 
     async def revised(state, feedback):
         assert feedback == "Make the reasoning shorter."
@@ -241,6 +252,7 @@ def test_ai_revision_returns_to_human_review(tmp_path, monkeypatch):
 
     monkeypatch.setattr(review_ui, "generate_draft", revised)
     app = AppTest.from_file(Path.cwd() / "streamlit_app.py", default_timeout=30).run()
+    app.text_input(key="review_pr_url").set_value(DEMO_URL)
     app.button(key="start_review").click().run()
     app.session_state["review"].model_review = True
     app.run()

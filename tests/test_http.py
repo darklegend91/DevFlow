@@ -181,13 +181,21 @@ async def test_http_clients_tools_approval_and_app(tmp_path, monkeypatch):
         finally:
             active_github_handle.reset(context)
 
+        write_token = tmp_path / "write_token"
+        write_token.write_text("test-token\n")
+        write_token.chmod(0o600)
+        monkeypatch.setenv("DEVFLOW_GITHUB_REPOS", "")
+        monkeypatch.setenv("DEVFLOW_GITHUB_WRITE_TOKEN_FILE", str(write_token))
+        monkeypatch.setenv("DEVFLOW_GITHUB_ISSUE_TOKEN_FILE", str(write_token))
+
         def exercise_app():
             app = AppTest.from_file(Path.cwd() / "streamlit_app.py", default_timeout=30).run()
+            app.text_input(key="review_pr_url").set_value(DEMO_URL)
             app.button(key="start_review").click().run()
             assert not app.exception
             assert any("exactly 100" in element.value for element in app.text)
             assert any(
-                item.label == "Simulated coverage" and item.value == "80.0%" for item in app.metric
+                item.label == "Line coverage" and item.value == "80.0%" for item in app.metric
             )
             assert not any(button.key == "publish_pr" for button in app.button)
             app.text_area(key="human_issue_body").set_value("Human-approved ticket update.")
