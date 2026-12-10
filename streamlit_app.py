@@ -11,7 +11,6 @@ from devflow.model import available_providers, default_provider
 from devflow.oauth import Vault, configured, oauth_origin, requested_scope
 from devflow.policy import LocalStore, require_repo
 from devflow.repository_ui import browse_repository
-from devflow.runner_ui import device_test_panel
 from devflow.runner_ui import device_tests_panel, render_test_results
 
 if "PYTEST_CURRENT_TEST" not in os.environ:
@@ -162,9 +161,7 @@ with review_tab:
         except Exception:
             st.error("Review could not finish. Check DevFlow configuration and the audit log.")
 
-    device_test_panel(github_handle, st.session_state.get("review_pr_url", ""))
-
-state = st.session_state.get("review")
+    state = st.session_state.get("review")
     if state is not None and not hasattr(state, "draft_error"):
         from devflow.review import ReviewState
 

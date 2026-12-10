@@ -1,4 +1,4 @@
-"""GitHub OAuth for the local Streamlit operator."""
+"""GitHub OAuth for local and hosted DevFlow."""
 
 import base64
 import hashlib
@@ -52,8 +52,8 @@ def oauth_origin() -> str:
     return f"http://{os.getenv('DEVFLOW_OAUTH_HOST', '127.0.0.1')}:{oauth_port()}"
 
 
-def redirect_uri() -> str:
-    return oauth_origin() + "/auth/github/callback"
+def redirect_uri(origin: str | None = None) -> str:
+    return (origin or oauth_origin()) + "/auth/github/callback"
 
 
 def requested_scope() -> str:
@@ -192,7 +192,7 @@ class Vault(LocalStore):
             db.execute("DELETE FROM oauth_sessions WHERE id=?", (stable_hash(handle),))
 
 
-async def exchange(code: str, verifier: str) -> tuple[dict, str]:
+async def exchange(code: str, verifier: str, *, origin: str | None = None) -> tuple[dict, str]:
     async with httpx.AsyncClient(timeout=12, follow_redirects=False, trust_env=False) as client:
         response = await client.post(
             "https://github.com/login/oauth/access_token",
@@ -201,7 +201,7 @@ async def exchange(code: str, verifier: str) -> tuple[dict, str]:
                 "client_id": os.environ["GITHUB_CLIENT_ID"],
                 "client_secret": os.environ["GITHUB_CLIENT_SECRET"],
                 "code": code,
-                "redirect_uri": redirect_uri(),
+                "redirect_uri": redirect_uri(origin),
                 "code_verifier": verifier,
             },
         )
@@ -222,7 +222,8 @@ async def exchange(code: str, verifier: str) -> tuple[dict, str]:
 
 
 def trusted(request: Request) -> bool:
-    host = oauth_origin().split("://", 1)[1]
+    origin = getattr(request.app.state, "oauth_origin", None) or oauth_origin()
+    host = origin.split("://", 1)[1]
     return request.headers.get("host") == host
 
 
@@ -235,11 +236,12 @@ async def start(request: Request):
         browser, verifier = Vault().start(attempt, scope)
     except ValueError as exc:
         return PlainTextResponse(str(exc), status_code=400)
+    origin = getattr(request.app.state, "oauth_origin", None)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
     query = urlencode(
         {
             "client_id": os.environ["GITHUB_CLIENT_ID"],
-            "redirect_uri": redirect_uri(),
+            "redirect_uri": redirect_uri(origin),
             "state": attempt,
             "scope": scope,
             "code_challenge_method": "S256",
@@ -255,6 +257,7 @@ async def start(request: Request):
         browser,
         max_age=ATTEMPT_LIFETIME,
         httponly=True,
+        secure=bool(origin),
         samesite="lax",
         path="/auth/github",
     )
@@ -278,7 +281,12 @@ async def callback(request: Request):
         code = request.query_params.get("code", "")
         if request.query_params.get("error") or not re.fullmatch(r"[A-Za-z0-9_-]{4,512}", code):
             raise ValueError("Authorization denied.")
-        data, login = await exchange(code, verifier)
+        origin = getattr(request.app.state, "oauth_origin", None)
+        data, login = (
+            await exchange(code, verifier, origin=origin)
+            if origin
+            else await exchange(code, verifier)
+        )
         scopes = {item.strip() for item in data.get("scope", "").split(",")}
         can_write = scope in {"public_repo", "repo"} and bool(scopes & {"repo", "public_repo"})
         expires = time.time() + min(int(data.get("expires_in", SESSION_LIFETIME)), SESSION_LIFETIME)
@@ -292,7 +300,11 @@ async def callback(request: Request):
             "GitHub authorization failed. Check the OAuth app settings and start again.",
             status_code=400,
         )
-    response.delete_cookie(BROWSER_COOKIE, path="/auth/github")
+    response.delete_cookie(
+        BROWSER_COOKIE,
+        path="/auth/github",
+        secure=bool(getattr(request.app.state, "oauth_origin", None)),
+    )
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     return response

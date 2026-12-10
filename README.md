@@ -14,7 +14,7 @@ uv run --locked devflow
 Run Streamlit from a second terminal in the same project directory.
 
 ```bash
-uv run --locked streamlit run streamlit_app.py
+uv run --locked streamlit run streamlit_app.py --server.address 127.0.0.1
 ```
 
 Open <http://127.0.0.1:8501> and run the demo review. It shows the invoice threshold defect, linked issue, simulated test results, and a draft comment. Open **Human review**, approve the displayed comment for publishing, and then publish it to simulate the write. The two decisions appear in the audit log.
@@ -22,6 +22,76 @@ Open <http://127.0.0.1:8501> and run the demo review. It shows the invoice thres
 Copy `.env.example` to `.env` for live integrations and restart the MCP processes and Streamlit after changing settings. Add repositories to `DEVFLOW_GITHUB_REPOS`; the example allows `https://github.com/pallets/flask/pull/5610`.
 
 In **GitHub pull request** mode, the **Browse repository** panel lists open and closed PRs and issues for the selected allowed repository. Use **Next** to page through results. Selecting **Use PR** or **Link issue** fills the review form. Click **Review pull request** when you want to start the workflow. You can also expand **Run tests on this device** to run `All tests`, `Unit tests (offline)`, or `Network probe` in your local Docker sandbox and download the `.log` report without starting a CrewAI review.
+
+## Deploy on Streamlit Community Cloud and AWS
+
+The hosted entry point is `frontend/streamlit_app.py`. It calls the DevFlow HTTPS API on AWS. CrewAI, GitHub OAuth, the three MCP servers, the audit database, and the test runner live on AWS. The root `streamlit_app.py` is the local operator app.
+
+### AWS backend
+
+1. Launch an EC2 Linux instance with Python 3.12, `uv`, and Docker. Clone the DevFlow application repo to a directory such as `/opt/devflow`. Install dependencies and prepare the trusted test image.
+
+   ```bash
+   uv sync --locked --no-dev
+   docker build -t devflow-test-runner:local sandbox
+   docker image inspect --format '{{.Id}}' devflow-test-runner:local
+   ```
+
+2. Use a dedicated service account that can run the sandbox through the local Docker socket. Mount persistent EBS storage and grant the service account access to its state directory. Set the shared settings below for both the backend API and the MCP launcher.
+
+   | Setting | Example |
+   | --- | --- |
+   | `DEVFLOW_STATE_DB` | `/var/lib/devflow/state.db` |
+   | `DEVFLOW_MCP_TOKEN_DIR` | `/var/lib/devflow/http-tokens` |
+   | `DEVFLOW_GITHUB_REPOS` | `your-account/devflow-test-lab` |
+   | `DEVFLOW_SANDBOX_REPOSITORY` | `your-account/devflow-test-lab` |
+   | `DEVFLOW_LOCAL_REPO` | `/opt/devflow/.devflow/test-lab` |
+   | `DEVFLOW_SANDBOX_IMAGE_ID` | Full `sha256:…` image ID printed above |
+
+   The checkout must be inside the DevFlow project directory. Use a scoped, read-only checkout credential. Before testing a PR, fetch its current head into that checkout, for example:
+
+   ```bash
+   git -C /opt/devflow/.devflow/test-lab fetch origin refs/pull/3/head
+   ```
+
+   The runner tests the exact SHA read from GitHub. If it reports a missing commit, fetch the current PR head and rerun the test. Build any vetted dependencies into the runner image in advance. The test container stays offline.
+
+3. Supply these API-only settings in the API service environment. Use AWS Secrets Manager with an instance role limited to reading the relevant secret, or load secrets into a private service environment file. Keep the generated `.oauth-key` next to the SQLite database and back up both together.
+
+   | Setting | Value |
+   | --- | --- |
+   | `DEVFLOW_PUBLIC_API_URL` | `https://api.yourdomain.com` |
+   | `DEVFLOW_CLOUD_PORT` | `8080` |
+   | `DEVFLOW_CLOUD_API_TOKEN` | A random service credential, for example generated with `openssl rand -hex 32` |
+   | `DEVFLOW_CLOUD_USERS` | Comma-separated GitHub logins allowed into the dashboard |
+   | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Production GitHub OAuth App credentials |
+   | `DEVFLOW_GITHUB_OAUTH_SCOPE` | `read:user` for read-only public access, `public_repo` for public repo comments, or `repo` for private repos |
+   | `GROQ_API_KEY` | Groq credential for CrewAI drafts |
+   | `OTEL_SDK_DISABLED` | `true` |
+
+4. Run these from the project directory as separate supervised services, for example under systemd with `WorkingDirectory=/opt/devflow`, the service account as `User`, and separate `EnvironmentFile` settings. Use the absolute path to `uv` in each `ExecStart`.
+
+   ```bash
+   uv run --locked --no-dev devflow --no-oauth --no-docker
+   uv run --locked --no-dev python -m devflow.cloud
+   ```
+
+5. Point `api.yourdomain.com` at an Application Load Balancer with an ACM certificate. Forward HTTPS on port 443 to the API target on port 8080 and use `/healthz` for the target health check. Allow port 8080 on the EC2 security group only from the load balancer security group. Enable the load balancer's **Preserve host header** attribute so OAuth receives the configured API hostname, and use a 120-second idle timeout for comment requests. Keep the MCP listeners and Docker socket private. [AWS HTTPS listeners](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/create-https-listener.html) · [AWS load balancer attributes](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html)
+
+   Deploy one API process for this setup. Jobs and draft review state expire after one hour and are cleared by an API restart. GitHub sessions, approval records, and audit events persist on EBS. The runner supports one configured test checkout. Use a dedicated worker VM if you extend the deployment to multiple tenants submitting untrusted code.
+
+### GitHub OAuth and Streamlit Cloud
+
+1. In your production GitHub OAuth App, set **Homepage URL** to the deployed Streamlit app URL. Set **Redirect URI** to `https://api.yourdomain.com/auth/github/callback`. On sign-in, authorize in GitHub and use **Finish sign-in** in the original Streamlit tab. The OAuth token stays in the AWS vault. [GitHub OAuth flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
+2. In Streamlit Community Cloud, select the DevFlow application repo and the branch containing these changes. Choose `frontend/streamlit_app.py` as the entry point and Python 3.12 under **Advanced settings**. The frontend dependency file is beside the entry point. [Streamlit app dependencies](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/app-dependencies)
+3. Paste the following in **Advanced settings → Secrets**. Use the same service token as `DEVFLOW_CLOUD_API_TOKEN` on AWS. Restrict app sharing to your intended users for private repository reviews. [Streamlit secrets](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
+
+   ```toml
+   BACKEND_URL = "https://api.yourdomain.com"
+   BACKEND_API_TOKEN = "replace-with-the-AWS-service-token"
+   ```
+
+4. When ready, check the API's `/healthz`, connect GitHub, and browse your test repository. Use **Run tests on AWS** to verify the passing, failing, and network-probe suites and download their logs. Start a PR review, then verify that **Approve for publishing** leaves GitHub unchanged until you click the separate **Publish** button.
 
 ## CLI commands
 
@@ -36,7 +106,7 @@ uv sync --locked
 uv run --locked devflow
 
 # Terminal 2: start the Streamlit operator UI
-uv run --locked streamlit run streamlit_app.py
+uv run --locked streamlit run streamlit_app.py --server.address 127.0.0.1
 ```
 
 If you run services individually and need the OAuth callback server separately:
@@ -226,8 +296,6 @@ Set `DEVFLOW_SANDBOX_IMAGE_ID` to that full `sha256:…` image ID in `.env`. Set
 The container runs unprivileged with a read-only root, a private writable workspace, no host mounts, no capabilities, no network other than loopback, one CPU, 512 MB memory, and a 65-second wall clock limit. The controller removes the container on completion, timeout, or cancellation. It stores only a bounded test result and coverage percentage. A missing runtime, unapproved checkout, missing commit, or unavailable pinned image causes refusal. Docker is the isolation boundary. For a multi-tenant deployment, place the worker on a dedicated machine or VM. [Docker isolation and resource limits](https://docs.docker.com/engine/containers/resource_constraints/)
 
 The **Evidence** tab shows test counts and a failure log for each reported failing test, including its traceback and captured output. Reports are bounded and indicate omitted entries. The model receives the test summary only. A real sandbox run shows **No internet is provided by the sandbox**. The test lab's `codex/network-isolation-fixture` branch includes a public HTTPS connectivity check and the existing threshold defect. The network test is expected to fail inside Docker with a clear no-internet message. Rebuild the runner image and update `DEVFLOW_SANDBOX_IMAGE_ID` to use the new failure-report format.
-
-To run tests separately, open **Tests on this device** and select the configured checkout's committed HEAD or a PR commit. Choose all tests, unit tests excluding the network fixture, or the network fixture only. Use **Download test logs** for the result and bounded test output. Rebuild the sandbox image and set its new ID before using suite selection. The Docker sandbox still has no network access.
 
 ## Verify the implementation
 
