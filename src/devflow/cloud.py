@@ -21,12 +21,20 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from devflow import oauth
-from devflow.client import McpError, active_github_handle, call, read_coverage, read_repository
+from devflow.client import (
+    McpError,
+    active_github_handle,
+    call,
+    local_session,
+    read_coverage,
+    read_repository,
+)
 from devflow.contracts import DEMO_URL, PullRef, TestResult, TestSuite
 from devflow.model import available_providers, default_provider
 from devflow.policy import LocalStore, allowed_repositories, redact, require_repo, stable_hash
 from devflow.review import ReviewState, comment_text, generate_draft, run_review
 from devflow.review_gate import HumanReview
+from devflow.settings import SERVICES
 
 LOGGER = logging.getLogger(__name__)
 MAX_JOBS = 64
@@ -234,6 +242,18 @@ async def configuration(request: Request):
             "default_provider": default_provider(),
         }
     )
+
+
+@authenticated()
+async def mcp_status(_request: Request):
+    async def inspect(service: str) -> dict:
+        try:
+            async with asyncio.timeout(5), local_session(service) as (_, tools):
+                return {"service": service, "status": "available", "tools": sorted(tools)}
+        except Exception:
+            return {"service": service, "status": "unavailable", "tools": []}
+
+    return response({"servers": await asyncio.gather(*(inspect(service) for service in SERVICES))})
 
 
 @authenticated()
@@ -487,6 +507,7 @@ def create_app() -> Starlette:
             Route("/v1/auth/finish", finish_sign_in, methods=["POST"]),
             Route("/v1/auth/disconnect", disconnect, methods=["POST"]),
             Route("/v1/config", configuration),
+            Route("/v1/mcp/status", mcp_status),
             Route("/v1/repository/{kind}", repository),
             Route("/v1/reviews", start_review, methods=["POST"]),
             Route("/v1/tests", start_tests, methods=["POST"]),

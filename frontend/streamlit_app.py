@@ -392,7 +392,9 @@ def main():
     browse(backend, account["repositories"])
 
     url = st.text_input("GitHub pull request URL", key="pr_url", max_chars=220)
-    review_tab, test_tab = st.tabs(["Review pull request", "Run tests on AWS"])
+    review_tab, test_tab, mcp_tab = st.tabs(
+        ["Review pull request", "Run tests on AWS", "MCP status"]
+    )
     with review_tab:
         with st.form("review"):
             issue = st.number_input(
@@ -439,6 +441,27 @@ def main():
             if st.form_submit_button("Run tests on AWS", type="primary"):
                 submit_job(backend, "tests", {"pr_url": url, "suite": suite})
         show_job(backend, "tests", account["can_write"])
+    with mcp_tab:
+        st.caption("Check the MCP servers running on AWS and see which tools they expose.")
+        if st.button("Check MCP servers"):
+            st.session_state.pop("mcp_status", None)
+            try:
+                with st.spinner("Checking MCP servers…"):
+                    st.session_state.mcp_status = backend.request("GET", "/v1/mcp/status")
+            except ApiError as exc:
+                st.warning(str(exc))
+        for server in st.session_state.get("mcp_status", {}).get("servers", []):
+            label = {
+                "github": "Git and pull requests",
+                "tickets": "Tickets",
+                "runner": "Test runner",
+            }
+            name = label[server["service"]]
+            if server["status"] == "available":
+                st.success(f"{name} · Available")
+                st.text(", ".join(server["tools"]))
+            else:
+                st.warning(f"{name} · Unavailable")
 
 
 if __name__ == "__main__":

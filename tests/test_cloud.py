@@ -200,6 +200,13 @@ def test_hosted_page_sends_tests_only_after_click(monkeypatch):
             )
         if path.startswith("/v1/repository/"):
             return httpx.Response(200, json={"items": [], "has_next": False})
+        if path == "/v1/mcp/status":
+            return httpx.Response(
+                200,
+                json={
+                    "servers": [{"service": "github", "status": "available", "tools": ["get_diff"]}]
+                },
+            )
         if path == "/v1/tests":
             return httpx.Response(202, json={"id": "test-id", "status": "running"})
         if path == "/v1/jobs/test-id":
@@ -231,9 +238,35 @@ def test_hosted_page_sends_tests_only_after_click(monkeypatch):
     app.session_state["handle"] = "session-handle"
     app.run()
     assert not app.exception
+    assert ("GET", "/v1/mcp/status") not in calls
+    next(button for button in app.button if button.label == "Check MCP servers").click().run()
+    assert any("Git and pull requests" in item.value for item in app.success)
     assert all(method == "GET" for method, _ in calls)
     app.text_input(key="pr_url").set_value(PR)
     next(button for button in app.button if button.label == "Run tests on AWS").click().run()
     assert not app.exception
     assert [path for method, path in calls if method == "POST"] == ["/v1/tests"]
     assert any(element.value == "Test output" for element in app.code)
+
+
+def test_mcp_status_requires_login_and_reports_each_service(cloud_client, monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from devflow import cloud
+
+    @asynccontextmanager
+    async def inspect(service):
+        if service == "runner":
+            raise OSError("private connection details")
+        yield None, {"get_diff": "pin"} if service == "github" else {"get_ticket": "pin"}
+
+    monkeypatch.setattr(cloud, "local_session", inspect, raising=False)
+    assert cloud_client.get("/v1/mcp/status").status_code == 401
+    result = cloud_client.get("/v1/mcp/status", headers=login("alice"))
+    assert result.json() == {
+        "servers": [
+            {"service": "github", "status": "available", "tools": ["get_diff"]},
+            {"service": "tickets", "status": "available", "tools": ["get_ticket"]},
+            {"service": "runner", "status": "unavailable", "tools": []},
+        ]
+    }
