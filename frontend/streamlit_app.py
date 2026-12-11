@@ -1,5 +1,6 @@
 """DevFlow dashboard for Streamlit Community Cloud."""
 
+import json
 from urllib.parse import urlsplit
 
 import httpx
@@ -7,6 +8,572 @@ import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
 SUITES = {"all": "All tests", "unit": "Unit tests (offline)", "network": "Network probe"}
+
+
+# Bundled MCP definitions from the repository. Live status comes from the AWS API.
+MCP_INVENTORY = json.loads(r"""
+{
+  "total_servers": 3,
+  "total_local_tools": 7,
+  "total_prompts": 1,
+  "total_resources": 3,
+  "external_advisory_tool": {
+    "name": "osv_query_package",
+    "url": "https://osv-advisory.caseyjhand.com/mcp",
+    "pin": "531b1fba5b8cc935a87ce1124bbd1dbcf1f7aa40cec77b7d702a3c5e1daa5d94"
+  },
+  "servers": [
+    {
+      "service": "github",
+      "label": "Git and PR",
+      "manifest_verified": true,
+      "tools": [
+        {
+          "service": "github",
+          "service_label": "Git and PR",
+          "name": "get_diff",
+          "access": "Read-only",
+          "parameters": "pr_url*",
+          "description": "Read bounded changed-file patches and their commit IDs.",
+          "pin": "3ac3ee0db848",
+          "verified": true,
+          "input_schema": {
+            "properties": {
+              "pr_url": {
+                "title": "Pr Url",
+                "type": "string"
+              }
+            },
+            "required": [
+              "pr_url"
+            ],
+            "title": "get_diffArguments",
+            "type": "object"
+          },
+          "output_schema": {
+            "$defs": {
+              "ChangedFile": {
+                "properties": {
+                  "path": {
+                    "title": "Path",
+                    "type": "string"
+                  },
+                  "patch": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Patch"
+                  }
+                },
+                "required": [
+                  "path",
+                  "patch"
+                ],
+                "title": "ChangedFile",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "url": {
+                "title": "Url",
+                "type": "string"
+              },
+              "title": {
+                "title": "Title",
+                "type": "string"
+              },
+              "description": {
+                "title": "Description",
+                "type": "string"
+              },
+              "head": {
+                "pattern": "^[a-f0-9]{40}$",
+                "title": "Head",
+                "type": "string"
+              },
+              "base": {
+                "pattern": "^[a-f0-9]{40}$",
+                "title": "Base",
+                "type": "string"
+              },
+              "files": {
+                "items": {
+                  "$ref": "#/$defs/ChangedFile"
+                },
+                "title": "Files",
+                "type": "array"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "description",
+              "head",
+              "base",
+              "files"
+            ],
+            "title": "PullEvidence",
+            "type": "object"
+          }
+        },
+        {
+          "service": "github",
+          "service_label": "Git and PR",
+          "name": "list_branches",
+          "access": "Read-only (local Git)",
+          "parameters": "(none)",
+          "description": "List local branches within the configured project working tree.",
+          "pin": "6cc9ec529420",
+          "verified": true,
+          "input_schema": {
+            "properties": {},
+            "title": "list_branchesArguments",
+            "type": "object"
+          },
+          "output_schema": {
+            "additionalProperties": true,
+            "title": "list_branchesDictOutput",
+            "type": "object"
+          }
+        },
+        {
+          "service": "github",
+          "service_label": "Git and PR",
+          "name": "get_commit_history",
+          "access": "Read-only",
+          "parameters": "pr_url*",
+          "description": "Read up to ten commits for a GitHub pull request.",
+          "pin": "6f529a6e67b9",
+          "verified": true,
+          "input_schema": {
+            "properties": {
+              "pr_url": {
+                "title": "Pr Url",
+                "type": "string"
+              }
+            },
+            "required": [
+              "pr_url"
+            ],
+            "title": "get_commit_historyArguments",
+            "type": "object"
+          },
+          "output_schema": {
+            "additionalProperties": true,
+            "title": "get_commit_historyDictOutput",
+            "type": "object"
+          }
+        },
+        {
+          "service": "github",
+          "service_label": "Git and PR",
+          "name": "comment_on_pr",
+          "access": "Approval-gated write",
+          "parameters": "pr_url*, head*, body*, approval*",
+          "description": "Post a comment review for the approved commit and exact text.",
+          "pin": "5a174b1ea36c",
+          "verified": true,
+          "input_schema": {
+            "properties": {
+              "pr_url": {
+                "title": "Pr Url",
+                "type": "string"
+              },
+              "head": {
+                "title": "Head",
+                "type": "string"
+              },
+              "body": {
+                "title": "Body",
+                "type": "string"
+              },
+              "approval": {
+                "title": "Approval",
+                "type": "string"
+              }
+            },
+            "required": [
+              "pr_url",
+              "head",
+              "body",
+              "approval"
+            ],
+            "title": "comment_on_prArguments",
+            "type": "object"
+          },
+          "output_schema": {
+            "additionalProperties": true,
+            "title": "comment_on_prDictOutput",
+            "type": "object"
+          }
+        }
+      ],
+      "prompts": [
+        {
+          "service": "github",
+          "service_label": "Git and PR",
+          "name": "review_pull_request",
+          "description": "Instructions for reviewing pull request evidence."
+        }
+      ],
+      "resources": [
+        {
+          "service": "github",
+          "service_label": "Git and PR",
+          "uri": "github://repos/{owner}/{repo}/pulls/{page}",
+          "description": "List open and closed pull requests in one allow-listed repository."
+        }
+      ]
+    },
+    {
+      "service": "tickets",
+      "label": "Tickets",
+      "manifest_verified": true,
+      "tools": [
+        {
+          "service": "tickets",
+          "service_label": "Tickets",
+          "name": "get_ticket",
+          "access": "Read-only",
+          "parameters": "pr_url*, number*",
+          "description": "Read a GitHub issue from the same repository as the pull request.",
+          "pin": "1b1d4f785b65",
+          "verified": true,
+          "input_schema": {
+            "properties": {
+              "pr_url": {
+                "title": "Pr Url",
+                "type": "string"
+              },
+              "number": {
+                "title": "Number",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "pr_url",
+              "number"
+            ],
+            "title": "get_ticketArguments",
+            "type": "object"
+          },
+          "output_schema": {
+            "additionalProperties": true,
+            "title": "get_ticketDictOutput",
+            "type": "object"
+          }
+        },
+        {
+          "service": "tickets",
+          "service_label": "Tickets",
+          "name": "add_comment",
+          "access": "Approval-gated write",
+          "parameters": "pr_url*, number*, body*, approval*",
+          "description": "Post the exact approved comment to a GitHub issue.",
+          "pin": "3c32b269c170",
+          "verified": true,
+          "input_schema": {
+            "properties": {
+              "pr_url": {
+                "title": "Pr Url",
+                "type": "string"
+              },
+              "number": {
+                "title": "Number",
+                "type": "integer"
+              },
+              "body": {
+                "title": "Body",
+                "type": "string"
+              },
+              "approval": {
+                "title": "Approval",
+                "type": "string"
+              }
+            },
+            "required": [
+              "pr_url",
+              "number",
+              "body",
+              "approval"
+            ],
+            "title": "add_commentArguments",
+            "type": "object"
+          },
+          "output_schema": {
+            "additionalProperties": true,
+            "title": "add_commentDictOutput",
+            "type": "object"
+          }
+        }
+      ],
+      "prompts": [],
+      "resources": [
+        {
+          "service": "tickets",
+          "service_label": "Tickets",
+          "uri": "github://repos/{owner}/{repo}/issues/{page}",
+          "description": "List open and closed issues in one allow-listed repository."
+        }
+      ]
+    },
+    {
+      "service": "runner",
+      "label": "Test Runner",
+      "manifest_verified": true,
+      "tools": [
+        {
+          "service": "runner",
+          "service_label": "Test Runner",
+          "name": "run_tests",
+          "access": "Sandboxed exec (offline Docker)",
+          "parameters": "path*, pr_url, head, suite",
+          "description":
+            "Run a PR commit or the local checkout's HEAD in the offline Docker sandbox.",
+          "pin": "aa17a2958c78",
+          "verified": true,
+          "input_schema": {
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string"
+              },
+              "pr_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Pr Url"
+              },
+              "head": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Head"
+              },
+              "suite": {
+                "default": "all",
+                "enum": [
+                  "all",
+                  "unit",
+                  "network"
+                ],
+                "title": "Suite",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "title": "run_testsArguments",
+            "type": "object"
+          },
+          "output_schema": {
+            "$defs": {
+              "TestFailure": {
+                "properties": {
+                  "node": {
+                    "maxLength": 300,
+                    "title": "Node",
+                    "type": "string"
+                  },
+                  "detail": {
+                    "maxLength": 1800,
+                    "title": "Detail",
+                    "type": "string"
+                  },
+                  "output": {
+                    "default": "",
+                    "maxLength": 800,
+                    "title": "Output",
+                    "type": "string"
+                  },
+                  "network_required": {
+                    "default": false,
+                    "title": "Network Required",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "node",
+                  "detail"
+                ],
+                "title": "TestFailure",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "status": {
+                "enum": [
+                  "simulated",
+                  "unavailable",
+                  "passed",
+                  "failed",
+                  "error",
+                  "timeout"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "run_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Run Id"
+              },
+              "coverage_uri": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Coverage Uri"
+              },
+              "passed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Passed"
+              },
+              "failed": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Failed"
+              },
+              "skipped": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Skipped"
+              },
+              "source_commit": {
+                "anyOf": [
+                  {
+                    "pattern": "^[a-f0-9]{40}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Source Commit"
+              },
+              "suite": {
+                "default": "all",
+                "enum": [
+                  "all",
+                  "unit",
+                  "network"
+                ],
+                "title": "Suite",
+                "type": "string"
+              },
+              "network_disabled": {
+                "default": false,
+                "title": "Network Disabled",
+                "type": "boolean"
+              },
+              "failure_logs": {
+                "items": {
+                  "$ref": "#/$defs/TestFailure"
+                },
+                "maxItems": 50,
+                "title": "Failure Logs",
+                "type": "array"
+              },
+              "omitted_failure_logs": {
+                "default": 0,
+                "maximum": 100000,
+                "minimum": 0,
+                "title": "Omitted Failure Logs",
+                "type": "integer"
+              },
+              "runner_log": {
+                "default": "",
+                "maxLength": 4500,
+                "title": "Runner Log",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "title": "TestResult",
+            "type": "object"
+          }
+        }
+      ],
+      "prompts": [],
+      "resources": [
+        {
+          "service": "runner",
+          "service_label": "Test Runner",
+          "uri": "coverage://runs/{run_id}",
+          "description": "Read bounded coverage summary for a completed run."
+        }
+      ]
+    }
+  ]
+}
+""")
 
 
 class ApiError(ValueError):
@@ -360,8 +927,172 @@ def show_job(backend, kind, can_write):
             st.error(job["error"])
 
 
+def mcp_console(backend):
+    st.subheader("DevFlow MCP Console")
+    st.caption("Inspect AWS MCP status, tool pins, prompts, resources, and bundled JSON schemas.")
+    servers = MCP_INVENTORY["servers"]
+    labels = {item["service"]: item["label"] for item in servers}
+    controls = st.columns([2, 2, 1])
+    probe = controls[0].checkbox(
+        "Probe live HTTP endpoints", value=True, help="Checks the AWS backend on demand."
+    )
+    selected = controls[1].selectbox(
+        "Filter server", ("all", *labels), format_func=lambda item: labels.get(item, "All servers")
+    )
+    checked = st.session_state.get("mcp_status")
+    button = "Refresh MCP" if checked is not None else "Check MCP servers"
+    if controls[2].button(button, disabled=not probe):
+        st.session_state.pop("mcp_status", None)
+        try:
+            with st.spinner("Checking MCP servers…"):
+                checked = backend.request("GET", "/v1/mcp/status")
+            st.session_state.mcp_status = checked
+        except ApiError as exc:
+            checked = None
+            st.warning(str(exc))
+    live = {item["service"]: item for item in checked["servers"]} if probe and checked else {}
+    visible = [item for item in servers if selected in ("all", item["service"])]
+    ports = {"github": 8611, "tickets": 8612, "runner": 8613}
+    tools = [tool for server in visible for tool in server["tools"]]
+    details = [
+        {
+            "Server": server["label"],
+            "Kind": kind,
+            "Name / URI": item.get("name") or item.get("uri"),
+            "Description": item["description"],
+        }
+        for server in visible
+        for kind, items in (("Prompt", server["prompts"]), ("Resource", server["resources"]))
+        for item in items
+    ]
+    online = 0
+    rows = []
+    for server in visible:
+        key = server["service"]
+        status = live.get(key, {}).get("status")
+        online += status == "available"
+        rows.append(
+            {
+                "Service": f"{server['label']} ({key})",
+                "Status": {"available": "Online (HTTP)", "unavailable": "Unavailable"}.get(
+                    status, "Unchecked"
+                ),
+                "MCP Endpoint": f"http://127.0.0.1:{ports[key]}/mcp (AWS default)",
+                "Bearer Token File": "Managed on AWS",
+                "Surface": (
+                    f"{len(server['tools'])}T / {len(server['prompts'])}P / "
+                    f"{len(server['resources'])}R"
+                ),
+            }
+        )
+    metrics = st.columns(5)
+    metrics[0].metric("Servers", f"{len(visible)} ({online} live)" if live else str(len(visible)))
+    metrics[1].metric("Local tools", f"{len(tools)} (+1 OSV)")
+    prompts = sum(item["Kind"] == "Prompt" for item in details)
+    metrics[2].metric("Prompts", prompts)
+    metrics[3].metric("Resources", len(details) - prompts)
+    metrics[4].metric("tools.lock.json", "Bundled pins")
+    st.markdown("**MCP Endpoints & Access**")
+    st.dataframe(rows, hide_index=True, width="stretch")
+    if live:
+        names = {
+            "github": "Git and pull requests",
+            **{k: v for k, v in labels.items() if k != "github"},
+        }
+        available = [
+            names[key]
+            for key in labels
+            if live.get(key, {}).get("status") == "available" and selected in ("all", key)
+        ]
+        if available:
+            st.success("Available on AWS · " + ", ".join(available))
+    st.markdown("**MCP Tools**")
+    tool_rows = [
+        {
+            "Server": tool["service_label"],
+            "Tool": tool["name"],
+            "Access": tool["access"],
+            "Parameters": tool["parameters"],
+            "What It Does": tool["description"],
+            "Pin": tool["pin"],
+        }
+        for tool in tools
+    ]
+    if selected == "all":
+        osv = MCP_INVENTORY["external_advisory_tool"]
+        tool_rows.append(
+            {
+                "Server": "External OSV",
+                "Tool": osv["name"],
+                "Access": "Read-only",
+                "Parameters": "name*, ecosystem*, version*",
+                "What It Does": "Query package advisories",
+                "Pin": osv["pin"][:12],
+            }
+        )
+    st.dataframe(tool_rows, hide_index=True, width="stretch")
+    st.markdown(f"**MCP Prompts ({prompts}) & Resources ({len(details) - prompts})**")
+    if details:
+        st.dataframe(details, hide_index=True, width="stretch")
+    else:
+        st.caption("This server lists no prompts or resources in the bundled inventory.")
+    if tools:
+        st.markdown("**Interactive Tool Schema Inspector**")
+        index = st.selectbox(
+            "Select tool to inspect",
+            range(len(tools)),
+            format_func=lambda item: f"[{tools[item]['service']}] {tools[item]['name']}",
+        )
+        schema = tools[index]
+        for label, key, column in zip(
+            ("Input schema", "Output schema"),
+            ("input_schema", "output_schema"),
+            st.columns(2),
+            strict=True,
+        ):
+            with column:
+                st.caption(label)
+                st.json(schema[key] or {})
+    with st.expander("How to access"):
+        st.write(
+            "This console checks MCP through the signed-in DevFlow API. The MCP endpoints "
+            "and bearer token files are on EC2."
+        )
+    st.download_button(
+        "Download MCP inventory JSON",
+        json.dumps(
+            {
+                "bundled_servers": visible,
+                "live_status": {
+                    server["service"]: live[server["service"]]
+                    for server in visible
+                    if server["service"] in live
+                },
+            },
+            indent=2,
+        ),
+        file_name="devflow-mcp-inventory.json",
+        mime="application/json",
+    )
+
+
 def main():
     st.set_page_config(page_title="DevFlow", page_icon="🔎", layout="wide")
+    with st.sidebar:
+        st.title("DevFlow")
+        st.caption("Pull request review workspace")
+        st.divider()
+        st.markdown("**Workflow**")
+        for step in (
+            "01 Collect evidence",
+            "02 Draft the review",
+            "03 Human review",
+            "04 Publish approved comments",
+        ):
+            st.caption(step)
+        st.divider()
+        st.caption("Each MCP call is recorded in the AWS audit log.")
+        st.divider()
     st.title("DevFlow")
     try:
         backend = Backend()
@@ -389,13 +1120,11 @@ def main():
             else:
                 st.session_state.clear()
                 st.rerun()
-    browse(backend, account["repositories"])
-
-    url = st.text_input("GitHub pull request URL", key="pr_url", max_chars=220)
-    review_tab, test_tab, mcp_tab = st.tabs(
-        ["Review pull request", "Run tests on AWS", "MCP status"]
-    )
+    st.write("Review GitHub pull requests, run isolated tests on AWS, and inspect MCP servers.")
+    review_tab, mcp_tab = st.tabs(["Pull request review", "MCP console"])
     with review_tab:
+        browse(backend, account["repositories"])
+        url = st.text_input("GitHub pull request URL", key="pr_url", max_chars=220)
         with st.form("review"):
             issue = st.number_input(
                 "Linked issue number (optional)",
@@ -434,7 +1163,7 @@ def main():
                     },
                 )
         show_job(backend, "review", account["can_write"])
-    with test_tab:
+    with review_tab, st.expander("Run tests on AWS"):
         st.caption("Runs the selected PR commit in the offline Docker sandbox on AWS.")
         with st.form("tests"):
             suite = st.selectbox("Test suite", tuple(SUITES), format_func=SUITES.get)
@@ -442,26 +1171,7 @@ def main():
                 submit_job(backend, "tests", {"pr_url": url, "suite": suite})
         show_job(backend, "tests", account["can_write"])
     with mcp_tab:
-        st.caption("Check the MCP servers running on AWS and see which tools they expose.")
-        if st.button("Check MCP servers"):
-            st.session_state.pop("mcp_status", None)
-            try:
-                with st.spinner("Checking MCP servers…"):
-                    st.session_state.mcp_status = backend.request("GET", "/v1/mcp/status")
-            except ApiError as exc:
-                st.warning(str(exc))
-        for server in st.session_state.get("mcp_status", {}).get("servers", []):
-            label = {
-                "github": "Git and pull requests",
-                "tickets": "Tickets",
-                "runner": "Test runner",
-            }
-            name = label[server["service"]]
-            if server["status"] == "available":
-                st.success(f"{name} · Available")
-                st.text(", ".join(server["tools"]))
-            else:
-                st.warning(f"{name} · Unavailable")
+        mcp_console(backend)
 
 
 if __name__ == "__main__":
